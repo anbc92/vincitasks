@@ -15,7 +15,15 @@ def test_create_and_list(client):
 def test_title_required(client):
     resp = client.post("/tasks", json={"title": "  "})
     assert resp.status_code == 400
+def test_priorite_par_defaut(client):
+    resp = client.post("/tasks", json={"title": "Sans priorité"})
+    assert resp.status_code == 201
+    assert resp.get_json()["priorite"] == "normale"
 
+
+def test_priorite_invalide(client):
+    resp = client.post("/tasks", json={"title": "Test", "priorite": "urgente"})
+    assert resp.status_code == 400
 
 def test_complete_task(client):
     task_id = client.post("/tasks", json={"title": "Relire la PR"}).get_json()["id"]
