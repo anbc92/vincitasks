@@ -31,6 +31,14 @@ Au départ, le code de VinciTasks partait directement sur `main`, sans relecture
 
 J'ai d'abord laissé le nombre d'approbations à 0, car GitHub n'autorise pas l'auteur d'une PR à l'approuver. La règle « Approval of the most recent push » imposait déjà l'accord d'une autre personne. J'ai ensuite passé le nombre d'approbations à 1 pour que cette exigence soit explicite.
 
+![Règles de Pull Request sur main](docs/captures/j1-regles-pr.png)
+
+![Les trois checks obligatoires](docs/captures/j1-checks-obligatoires.png)
+
+Exemple de relecture : `kemia44` a approuvé la PR #2 avant sa fusion.
+
+![PR priorite approuvée](docs/captures/j1-revue-priorite.png)
+
 ### 2. Preuve du refus de push direct
 
 ![Push direct refusé avec l'erreur GH013](docs/captures/j1-push-refuse.png)
@@ -56,6 +64,10 @@ Le pipeline se lance à chaque PR vers `main` et après chaque fusion.
 | Premier pipeline, un seul job, sans cache | 12 s | `test` : 8 s |
 | Pipeline final sur la PR #3 | 39 s | Lint : 11 s, Tests 3.11 : 21 s, Tests 3.12 : 12 s |
 | Pipeline final sur `main` après fusion | 47 s | non relevé |
+
+Les trois jobs au vert sur la PR #3 :
+
+![Pipeline au vert](docs/captures/j1-pipeline-vert.png)
 
 | Étape `pip install` | Durée |
 |---|---|
