@@ -10,4 +10,4 @@
 
 ## Impact sécurité
 - [ ] Aucun secret ajouté au code
-- [ ] Nouvelles dépendances justifiéesgit reset --hard origin/main
+- [ ] Nouvelles dépendances justifiées
