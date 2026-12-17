@@ -46,7 +46,7 @@ jobs:
         with:
           persist-credentials: false
       - run: semgrep scan --config p/python --config p/owasp-top-ten --sarif --output semgrep.sarif
-      - uses: github/codeql-action/upload-sarif@107d1bed955603d0450c957e04541fd3660ec063 # v3.39.7
+      - uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           sarif_file: semgrep.sarif
 
