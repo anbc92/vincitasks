@@ -106,6 +106,115 @@ Les deux jobs de tests sont obligatoires (`Required`) et en échec, donc le bout
 
 ## Jour 2 – Build, versionnement et déploiement continu
 
+Chaque fusion dans `main` produit maintenant une image Docker versionnée. Elle est déployée automatiquement en recette, puis en production après approbation, et un retour arrière est possible à tout moment.
+
+| Pull Request | Contenu |
+|---|---|
+| [#6](https://github.com/anbc92/vincitasks/pull/6) | Dockerfile et publication de l'image sur GHCR |
+| [#7](https://github.com/anbc92/vincitasks/pull/7) | Déploiement en recette et en production, release et retour arrière |
+
+### 1. Image Docker
+
+| Choix | Raison |
+|---|---|
+| Multi-stage | L'image finale contient seulement les dépendances installées et le code. |
+| `requirements.txt` copié avant le code | Si seul le code change, Docker réutilise les dépendances déjà installées. |
+| Utilisateur non root (UID 10001) | Une personne qui pirate l'application n'est pas administrateur du conteneur. |
+| `gunicorn` | Le serveur de développement de Flask n'est pas fait pour la production. |
+| `HEALTHCHECK` en Python | `curl` n'est pas installé dans l'image `slim`. |
+
+![Réponse de /health et utilisateur non root](docs/captures/j2-test-local.png)
+
+**Comparaison des tailles**
+
+| Image de base | Place sur le disque | Taille compressée |
+|---|---|---|
+| `python:3.12` (complète) | 1,64 Go | 422 Mo |
+| `python:3.12-slim` | 196 Mo | 47,4 Mo |
+
+![Taille des deux images](docs/captures/j2-tailles-images.png)
+
+L'image `slim` est environ 8 fois plus légère. Elle se télécharge plus vite à chaque déploiement, et elle contient moins d'outils inutiles, donc moins de failles possibles.
+
+### 2. Publication et différence entre tag et digest
+
+![Image publiée sur GHCR](docs/captures/j2-ghcr.png)
+
+Digest de l'image `1.0.0` :
+
+```
+sha256:ef8ec6c6025d51c7510335f3da15281ac81d8ea54f67a57b2bf074bc7d779fa1
+```
+
+Un tag est une étiquette lisible, mais on peut la déplacer vers une autre image. Un digest est l'empreinte du contenu de l'image : s'il est identique, c'est exactement la même image.
+
+Je l'ai constaté avec le tag `sha-1040016` : posé une première fois à la fusion de la PR #6, il a été déplacé sur l'image de la `1.0.0`, construite à partir du même commit. C'est pour cela que le pipeline déploie par digest.
+
+### 3. Droits de chaque job
+
+| Job | Permissions |
+|---|---|
+| `image` | `contents: read`, `packages: write` |
+| `deploy-recette` et `deploy-production` | `contents: read`, `packages: read` |
+| `release` | `contents: write` |
+| `rollback` | `contents: read`, `packages: read` |
+
+Par défaut, les workflows de déploiement n'ont aucun droit (`permissions: {}`). Aucun secret n'est écrit dans le code : la connexion à GHCR utilise le `GITHUB_TOKEN`, un jeton temporaire fourni par GitHub.
+
+### 4. Déploiement en recette puis en production
+
+| Environnement | Règles |
+|---|---|
+| `recette` | Déploiement automatique, depuis `main` et les tags `v*` |
+| `production` | Approbation obligatoire, sans contournement par l'administrateur, depuis `main` et les tags `v*` |
+
+Comme je travaille seul, c'est moi qui approuve la production. En équipe, une autre personne devrait le faire, avec `Prevent self-review` activé.
+
+![Attente d'approbation pour la production](docs/captures/j2-attente-approbation.png)
+
+![Résumé du déploiement en production](docs/captures/j2-resume-deploiement.png)
+
+Le test de fumée appelle `/health` et compare la version reçue à la version attendue. Il détecte donc une application qui ne démarre pas, mais aussi une mauvaise version déployée.
+
+### 5. Version 1.1.0
+
+![Pipeline complet de la version 1.1.0](docs/captures/j2-pipeline-v110.png)
+
+![Release v1.1.0](docs/captures/j2-release.png)
+
+L'ajout du champ `priorite` est un incrément **mineur**, car c'est une nouvelle fonctionnalité compatible avec l'existant : une tâche créée sans priorité reçoit la valeur `normale`, donc les clients actuels n'ont rien à changer. Un correctif (`1.0.1`) ne ferait que réparer un bug, et un incrément majeur (`2.0.0`) annoncerait une rupture.
+
+Une limite à signaler : le champ `priorite` était déjà dans `main` quand j'ai posé le tag `v1.0.0`. Le code de l'application est donc le même dans les deux versions, et la différence entre les deux tags porte sur la chaîne de déploiement.
+
+### 6. Exercice d'incident
+
+| Moment | Heure (UTC) |
+|---|---|
+| Décision de revenir à la `1.0.0` | 08:06:33 |
+| Test de fumée réussi | 08:08:09 |
+| **Temps de restauration** | **1 min 36 s** |
+
+![Résumé du retour arrière](docs/captures/j2-retour-arriere.png)
+
+| Étape | Durée approximative |
+|---|---|
+| Ouvrir GitHub et lancer le workflow | 40 s |
+| Attente de l'approbation | 43 s |
+| Exécution du job | 13 s |
+
+Le pipeline lui-même est rapide : plus de 85 % du temps vient des actions humaines. Cette mesure ne compte pas le délai pour découvrir la panne.
+
+Deux idées pour le réduire :
+
+1. **Retour arrière automatique** : surveiller `/health` après la mise en production et relancer seul la version précédente en cas d'échec. On supprime le temps de décision et de lancement.
+2. **Procédure d'urgence prête** : une fiche avec le lien direct et la dernière version stable, et plusieurs personnes autorisées à approuver, pour ne pas attendre quelqu'un.
+
+### 7. Difficultés rencontrées
+
+- **`curl` sous PowerShell.** La commande y désigne un autre outil. J'ai utilisé `curl.exe`.
+- **Commit refusé.** J'ai lancé `git add` avant d'avoir créé `cd.yml`, donc Git n'a rien enregistré. Je vérifie maintenant `git status` avant chaque commit.
+- **Mauvais compte avec `gh`.** L'outil était connecté à mon autre compte GitHub. J'ai lancé le retour arrière depuis le site.
+
 ## Jour 3 – Sécurité dans le pipeline (secrets, SAST, SCA)
 
 ## Jour 4 – DAST, non-régression, performance du pipeline
