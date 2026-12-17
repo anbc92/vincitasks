@@ -6,6 +6,8 @@ RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
 
 # Étape 2 : image finale, sans les fichiers de l'étape build
 FROM python:3.12-slim
+# Applique les correctifs de sécurité Debian sortis depuis la publication de l'image de base
+RUN apt-get update && apt-get upgrade -y && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=build /install /usr/local
 COPY app ./app

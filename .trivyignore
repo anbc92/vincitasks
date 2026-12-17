@@ -1,0 +1,10 @@
+# Exceptions de sécurité (règle R8 : justifiées, validées par le RSSI, 30 jours maximum)
+#
+# Aucune exception réelle : toutes les vulnérabilités bloquantes ont été corrigées.
+#
+# Exemple FICTIF, en commentaire pour montrer le format attendu :
+#
+# Justification : fonction vulnérable non utilisée par VinciTasks, pas encore de correctif Debian
+# Validé par    : RSSI (fictif), le 17/12/2026
+# Expiration    : 16/01/2027
+# CVE-2026-00000 exp:2027-01-16
