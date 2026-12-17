@@ -217,4 +217,33 @@ Deux idées pour le réduire :
 
 ## Jour 3 – Sécurité dans le pipeline (secrets, SAST, SCA)
 
+### 1. Inventaire des secrets
+
+| Fichier et ligne | Règle gitleaks | Vrai secret ou faux positif ? | Justification |
+|---|---|---|---|
+| `app/config.py`, ligne 10 (`STORAGE_SECRET_ACCESS_KEY`) | `generic-api-key` | Vrai secret | Clé d'accès à un stockage, écrite en clair et présente depuis le premier commit |
+| `app/config.py`, ligne 8 (`SECRET_KEY`) | Non détecté | Vrai secret | Sert à signer les sessions Flask, trouvé par Bandit (B105) |
+| `app/config.py`, ligne 9 (`STORAGE_ACCESS_KEY_ID`) | Non détecté | Vrai secret | Identifiant associé à la clé de stockage, trouvé seulement en relisant le code |
+
+Ces valeurs sont fictives, mais je les traite comme de vrais secrets.
+
+gitleaks et Bandit ne trouvent pas la même chose. gitleaks cherche des valeurs qui ressemblent à une clé, dans tout l'historique Git. Il a raté `SECRET_KEY`, composée de mots courants, et `STORAGE_ACCESS_KEY_ID`, qui ne respecte pas le format exact d'une clé AWS. Bandit regarde les noms de variables comme `SECRET`, mais seulement dans le code Python actuel. Les deux outils se complètent, et une relecture humaine reste nécessaire.
+
+### 2. Procédure en cas de fuite d'un secret
+
+1. **Révoquer le secret immédiatement**, et au plus tard sous 24 heures (règle R1). Tant qu'il est valide, le supprimer du code ne protège de rien.
+2. **Prévenir** le RSSI, le responsable de l'application et l'équipe.
+3. **Créer un nouveau secret**, stocké dans un gestionnaire de secrets, puis redéployer l'application.
+4. **Vérifier les usages frauduleux** : consulter les journaux d'accès depuis la date du premier commit exposé, et chercher des adresses IP, des horaires ou des actions inhabituels.
+5. **Retirer le secret du code** et ajouter un contrôle automatique pour que cela ne se reproduise pas.
+6. **Documenter l'incident** : cause, durée d'exposition, actions menées.
+
+**Faut-il réécrire l'historique Git ?**
+
+- Avantage : le secret n'est plus visible dans le dépôt pour les nouveaux lecteurs.
+- Risques : les identifiants des commits changent, chaque développeur doit récupérer le dépôt à nouveau, et il faut désactiver la protection contre les push forcés.
+- Ce que cela ne résout pas : les copies déjà faites (clones, forks, caches) contiennent toujours le secret.
+
+Je ne réécris donc pas l'historique ici. Une fois le secret révoqué, sa présence dans l'historique n'est plus dangereuse.
+
 ## Jour 4 – DAST, non-régression, performance du pipeline
