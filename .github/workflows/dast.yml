@@ -1,0 +1,75 @@
+name: DAST
+
+on:
+  workflow_run:
+    workflows: ["CD"]
+    types: [completed]
+  workflow_dispatch:
+
+# Aucun droit par défaut, chaque job demande seulement ce dont il a besoin
+permissions: {}
+
+jobs:
+  zap-baseline:
+    name: OWASP ZAP Baseline Scan
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+      - name: Construire l'image Docker
+        run: docker build -t vincitasks:dast .
+
+      - name: Démarrer l'application (recette simulée)
+        env:
+          SECRET_KEY: dast-secret
+        run: docker run -d --name vincitasks-recette -p 8000:8000 -e SECRET_KEY vincitasks:dast
+
+      - name: Attendre que http://localhost:8000/health réponde
+        run: |
+          READY=false
+          for i in $(seq 1 30); do
+            if curl -sf http://localhost:8000/health > /dev/null; then
+              echo "L'application est prête (tentative $i/30)"
+              READY=true
+              break
+            fi
+            echo "Tentative $i/30..."
+            sleep 2
+          done
+          if [ "$READY" != "true" ]; then
+            echo "::error::L'application n'a pas démarré après 60 secondes"
+            exit 1
+          fi
+
+      - name: Créer une tâche de test
+        run: |
+          curl -sf -X POST http://localhost:8000/tasks \
+            -H "Content-Type: application/json" \
+            -d '{"title": "tache de test DAST"}'
+
+      - name: Scan ZAP baseline
+        run: |
+          chmod a+w "$PWD"
+          docker run --rm --network host -v "$PWD:/zap/wrk:rw" ghcr.io/zaproxy/zaproxy:stable \
+            zap-baseline.py -t http://localhost:8000/tasks -c zap-rules.tsv \
+            -r zap-rapport.html -J zap-rapport.json -I
+
+      - name: Archiver les rapports ZAP
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: rapport-zap
+          path: |
+            zap-rapport.html
+            zap-rapport.json
+
+      - name: Logs de l'application (debug)
+        if: always()
+        run: docker logs vincitasks-recette || true
