@@ -4,6 +4,7 @@ on:
   workflow_run:
     workflows: ["CD"]
     types: [completed]
+    branches: [main] # CD ne tourne que sur main/tags v* : le code est déjà relu et fusionné
   workflow_dispatch:
 
 # Aucun droit par défaut, chaque job demande seulement ce dont il a besoin
@@ -18,6 +19,11 @@ jobs:
     if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     timeout-minutes: 20
     steps:
+      # nosemgrep: yaml.github-actions.security.workflow-run-target-code-checkout.workflow-run-target-code-checkout
+      # Justification : (1) workflow_run restreint à branches: [main] – code déjà relu et fusionné,
+      # jamais un commit de PR non approuvé ; (2) job permissions: contents: read uniquement,
+      # aucun secret accessible ; (3) on construit notre propre Dockerfile, aucun script fourni
+      # par l'auteur du commit n'est exécuté directement sur le runner.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
