@@ -1,26 +1,56 @@
-"""Tests IAST – VinciTasks TP4 étape 3.
+"""IAST pédagogique : instrumentation à l'exécution du « puits » SQL.
 
-Ces tests vérifient les en-têtes de sécurité HTTP renvoyés par l'application.
-Marqués xfail jusqu'à ce que les en-têtes soient ajoutés à l'étape 2.
+Pendant les tests fonctionnels, chaque appel à execute() est intercepté.
+Les entrées envoyées contiennent un marqueur ; si ce marqueur apparaît
+dans le texte SQL lui-même (et non dans les paramètres liés), la donnée
+utilisateur a atteint la requête sans paramétrage : injection possible.
 """
 
 import pytest
 
+import app.routes as routes
 
-@pytest.mark.xfail(reason="X-Content-Type-Options absent avant l'étape 2")
-def test_x_content_type_options(client):
-    resp = client.get("/tasks")
-    assert "X-Content-Type-Options" in resp.headers
-    assert resp.headers["X-Content-Type-Options"] == "nosniff"
+MARQUEUR = "ZZTAINTZZ"
 
 
-@pytest.mark.xfail(reason="X-Frame-Options absent avant l'étape 2")
-def test_x_frame_options(client):
-    resp = client.get("/tasks")
-    assert "X-Frame-Options" in resp.headers
+class SondeConnexion:
+    """Enveloppe la connexion SQLite et observe les requêtes exécutées."""
+
+    def __init__(self, conn, alertes):
+        self._conn = conn
+        self._alertes = alertes
+
+    def execute(self, sql, params=()):
+        if MARQUEUR in sql:
+            self._alertes.append(sql)
+        return self._conn.execute(sql, params)
+
+    def __getattr__(self, nom):
+        return getattr(self._conn, nom)
 
 
-@pytest.mark.xfail(reason="Content-Security-Policy absent avant l'étape 2")
-def test_content_security_policy(client):
-    resp = client.get("/tasks")
-    assert "Content-Security-Policy" in resp.headers
+@pytest.fixture
+def alertes_iast(monkeypatch):
+    alertes = []
+    get_db_original = routes.get_db
+    monkeypatch.setattr(routes, "get_db", lambda: SondeConnexion(get_db_original(), alertes))
+    return alertes
+
+
+@pytest.mark.parametrize(
+    "methode, url, corps",
+    [
+        ("post", "/tasks", {"title": MARQUEUR}),
+        ("get", f"/tasks/search?q={MARQUEUR}", None),
+        ("post", "/tasks/import", f"- {MARQUEUR}\n"),
+    ],
+)
+def test_aucune_entree_utilisateur_dans_le_sql(client, alertes_iast, methode, url, corps):
+    appel = getattr(client, methode)
+    if isinstance(corps, dict):
+        appel(url, json=corps)
+    elif corps is not None:
+        appel(url, data=corps)
+    else:
+        appel(url)
+    assert alertes_iast == [], f"Entrée non paramétrée détectée dans : {alertes_iast}"
